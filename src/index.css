@@ -1,2 +1,281 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================
+   ESTILO CORPORATIVO SUAVE (MODO CLARO POR DEFECTO SIN SAP)
+   Reduce saturación y elimina tonos excesivamente oscuros
+   ============================================================ */
+body {
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Tahoma, Arial, sans-serif;
+  background-color: #f4f6f9;
+  color: #1e293b;
+}
+
+.dark body {
+  background-color: #0f172a;
+  color: #e2e8f0;
+}
+
+/* ============================================================
+   TEMA ESTILO SAP GUI CLÁSICO (SIGNATURE DESIGN / SAP ERP R/3)
+   Idéntico a PULSER TMS: fondo acero azul, barra superior
+   zafiro-acero, menú lateral celeste con resalte dorado ámbar,
+   paneles blancos con borde azul suave y rejilla ALV
+   ============================================================ */
+.theme-sap {
+  color-scheme: light;
+  --background: #96b8d4;
+  --foreground: #002b54;
+  --card: #ffffff;
+  --card-foreground: #002b54;
+  --primary: #2d5a84;
+  --primary-foreground: #ffffff;
+  --border: #8caecb;
+  --input: #8caecb;
+  --ring: #d48800;
+  --sidebar: #e4edf5;
+  --sidebar-foreground: #002b54;
+  --sidebar-border: #8caecb;
+}
+
+.theme-sap body,
+.theme-sap #root {
+  background: linear-gradient(180deg, #94b6d0 0%, #a7c5db 35%, #bccfe3 100%) !important;
+  background-attachment: fixed !important;
+  color: #002b54 !important;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Tahoma, Arial, sans-serif !important;
+}
+
+.theme-sap .sso-app-shell {
+  background: transparent !important;
+}
+
+.theme-sap main {
+  background: transparent !important;
+}
+
+/* Barra Superior / Header: Gradiente Clásico SAP */
+.theme-sap header:not(.landing-header) {
+  background: linear-gradient(180deg, #5b7f9f 0%, #6e91b2 50%, #83a3c3 100%) !important;
+  border-bottom: 2px solid #3c5e7d !important;
+  box-shadow: 0 2px 4px rgba(20, 45, 70, 0.22) !important;
+  color: #ffffff !important;
+}
+
+.theme-sap header:not(.landing-header) select,
+.theme-sap header:not(.landing-header) input {
+  background-color: #eef4fa !important;
+  border: 1px solid #4a6c8c !important;
+  border-radius: 4px !important;
+  color: #002b54 !important;
+  font-weight: 600 !important;
+}
+
+.theme-sap header:not(.landing-header) .sap-header-btn {
+  background: linear-gradient(180deg, #f5f9fd 0%, #dce8f3 100%) !important;
+  border: 1px solid #4a6c8c !important;
+  color: #002b54 !important;
+  border-radius: 4px !important;
+}
+
+.theme-sap header:not(.landing-header) .sap-header-btn:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #e7f0f8 100%) !important;
+}
+
+/* Dropdowns en Header SAP: fondo blanco nítido y contraste perfecto */
+.theme-sap header:not(.landing-header) .sap-dropdown {
+  background-color: #ffffff !important;
+  border: 1px solid #7598b9 !important;
+  border-radius: 4px !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 43, 84, 0.25) !important;
+  color: #002b54 !important;
+}
+
+.theme-sap header:not(.landing-header) .sap-dropdown button:hover {
+  background-color: #e8f1f8 !important;
+}
+
+/* Menú Lateral (Sidebar) estilo SAP Easy Access */
+.theme-sap aside {
+  background-color: #e4edf5 !important;
+  border-right: 2px solid #8baac7 !important;
+  box-shadow: 2px 0 6px rgba(20, 50, 80, 0.1) !important;
+}
+
+.theme-sap aside a,
+.theme-sap aside button.sso-nav-item {
+  color: #1a3d60 !important;
+  border-radius: 4px !important;
+  font-weight: 600 !important;
+}
+
+.theme-sap aside a:hover,
+.theme-sap aside button.sso-nav-item:hover {
+  background-color: #d2e2f0 !important;
+  color: #002b54 !important;
+}
+
+.theme-sap aside a.sso-nav-active {
+  background-color: #ffe699 !important;
+  border: 1.5px solid #d48800 !important;
+  color: #734300 !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 2px rgba(212, 136, 0, 0.25) !important;
+}
+
+.theme-sap aside svg {
+  color: #2d5a84 !important;
+}
+
+.theme-sap aside a.sso-nav-active svg {
+  color: #8a5700 !important;
+}
+
+/* Tarjetas, Paneles y Contenedores estilo Ventana SAP */
+.theme-sap main .bg-white,
+.theme-sap main .bg-slate-900,
+.theme-sap main .bg-slate-950 {
+  background-color: #ffffff !important;
+  border: 1px solid #8caecb !important;
+  border-radius: 4px !important;
+  box-shadow: 0 1px 4px rgba(35, 65, 95, 0.14) !important;
+  color: #002b54 !important;
+}
+
+.theme-sap main .rounded-3xl,
+.theme-sap main .rounded-2xl,
+.theme-sap main .rounded-xl {
+  border-radius: 4px !important;
+}
+
+/* Fondos secundarios suaves (suaviza bloques oscuros o muy saturados) */
+.theme-sap main .bg-slate-50,
+.theme-sap main .bg-slate-100,
+.theme-sap main .bg-slate-800,
+.theme-sap main .bg-slate-800\/50,
+.theme-sap main .bg-slate-900\/50 {
+  background-color: #eef4fa !important;
+  border-color: #9cb9d3 !important;
+  color: #002b54 !important;
+}
+
+/* Títulos y textos principales */
+.theme-sap main h1,
+.theme-sap main h2,
+.theme-sap main h3,
+.theme-sap main h4,
+.theme-sap main .text-slate-900,
+.theme-sap main .text-slate-800 {
+  color: #002b54 !important;
+}
+
+.theme-sap main .text-slate-500,
+.theme-sap main .text-slate-400 {
+  color: #4a6c8c !important;
+}
+
+/* Bordes generales */
+.theme-sap main .border,
+.theme-sap main .border-b,
+.theme-sap main .border-t,
+.theme-sap main .border-slate-200,
+.theme-sap main .border-slate-700,
+.theme-sap main .border-slate-800 {
+  border-color: #9cb9d3 !important;
+}
+
+/* Unificación de botones de acción: elimina arcoíris y tonos chillones -> Azul Acero SAP */
+.theme-sap main button.bg-emerald-600,
+.theme-sap main button.bg-teal-600,
+.theme-sap main button.bg-blue-600,
+.theme-sap main button.bg-cyan-600,
+.theme-sap main button.bg-indigo-600,
+.theme-sap main button.bg-violet-600,
+.theme-sap main button.bg-purple-600,
+.theme-sap main button.bg-slate-900,
+.theme-sap main a.bg-emerald-600,
+.theme-sap main a.bg-indigo-600 {
+  background: linear-gradient(180deg, #44779f 0%, #2b567a 100%) !important;
+  border: 1px solid #1a3c5a !important;
+  border-radius: 4px !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+}
+
+.theme-sap main button.bg-emerald-600:hover,
+.theme-sap main button.bg-indigo-600:hover,
+.theme-sap main button.bg-blue-600:hover,
+.theme-sap main button.bg-slate-900:hover {
+  background: linear-gradient(180deg, #5388b3 0%, #356792 100%) !important;
+}
+
+/* Suavizar badges de colores fuertes dentro de main */
+.theme-sap main .bg-emerald-500,
+.theme-sap main .bg-emerald-600:not(button):not(a) {
+  background-color: #2d6a56 !important;
+}
+
+.theme-sap main .bg-amber-600,
+.theme-sap main .bg-amber-500 {
+  background-color: #b57614 !important;
+}
+
+.theme-sap main .bg-rose-600,
+.theme-sap main .bg-red-600 {
+  background-color: #a63232 !important;
+}
+
+/* Inputs y Selects */
+.theme-sap main input,
+.theme-sap main select,
+.theme-sap main textarea {
+  background-color: #ffffff !important;
+  border: 1px solid #8caecb !important;
+  border-radius: 3px !important;
+  color: #002b54 !important;
+}
+
+.theme-sap main input:focus,
+.theme-sap main select:focus,
+.theme-sap main textarea:focus {
+  border-color: #d48800 !important;
+  outline: 2px solid #ffe699 !important;
+}
+
+/* Tablas estilo Rejilla ALV Grid SAP */
+.theme-sap main table {
+  border: 1px solid #8caecb !important;
+  background-color: #ffffff !important;
+}
+
+.theme-sap main table thead tr {
+  background: linear-gradient(180deg, #dbe7f2 0%, #c8daec 100%) !important;
+}
+
+.theme-sap main table thead th {
+  color: #002b54 !important;
+  font-weight: 700 !important;
+  border-bottom: 2px solid #5b7f9f !important;
+  border-right: 1px solid #94b2cd !important;
+  text-transform: uppercase !important;
+  font-size: 11px !important;
+}
+
+.theme-sap main table tbody tr {
+  background-color: #ffffff !important;
+  border-bottom: 1px solid #d6e2ed !important;
+}
+
+.theme-sap main table tbody tr:nth-child(even) {
+  background-color: #f4f8fc !important;
+}
+
+.theme-sap main table tbody tr:hover {
+  background-color: #e1eef9 !important;
+}
+
+.theme-sap main table td {
+  border-right: 1px solid #e6eff6 !important;
+  color: #1a2734 !important;
+}

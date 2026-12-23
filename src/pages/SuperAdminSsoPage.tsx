@@ -30,6 +30,9 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
   } = useSsoAuth();
 
   const [tab, setTab] = useState<'empresas' | 'usuarios' | 'actividad'>(defaultTab);
+  React.useEffect(() => {
+    setTab(defaultTab);
+  }, [defaultTab]);
   const [showNewComp, setShowNewComp] = useState(false);
   const [compNombre, setCompNombre] = useState('');
   const [compRut, setCompRut] = useState('');
