@@ -35,6 +35,8 @@ import {
   Monitor,
   SlidersHorizontal,
   Crown,
+  Pin,
+  PinOff,
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import { useSso } from '../lib/ssoStore';
@@ -46,6 +48,7 @@ const NAV_GROUPS = [
   {
     id: 'resumen',
     label: 'Resumen Ejecutivo',
+    icon: BarChart3,
     items: [
       { to: '/dashboard', label: 'Dashboard SSO', icon: BarChart3 },
       { to: '/indicadores', label: 'Indicadores (IF / IG / TA)', icon: TrendingUp },
@@ -54,6 +57,7 @@ const NAV_GROUPS = [
   {
     id: 'personas',
     label: 'Personas y Contratistas',
+    icon: Users,
     items: [
       { to: '/trabajadores', label: 'Trabajadores', icon: Users },
       { to: '/contratistas', label: 'Empresas Contratistas (DS 76)', icon: Briefcase },
@@ -63,6 +67,7 @@ const NAV_GROUPS = [
   {
     id: 'documentos',
     label: 'Documentos y Normativa',
+    icon: FileCheck,
     items: [
       { to: '/documental', label: 'Control Documental & Archivo', icon: FileCheck },
       { to: '/creador-documentos', label: 'Creador de Documentos', icon: FilePlus2 },
@@ -73,6 +78,7 @@ const NAV_GROUPS = [
   {
     id: 'terreno',
     label: 'Prevención en Terreno',
+    icon: Shield,
     items: [
       { to: '/riesgos', label: 'Gestión de Riesgos (IPER)', icon: AlertTriangle },
       { to: '/epp', label: 'EPP Certificados', icon: Shield },
@@ -83,6 +89,7 @@ const NAV_GROUPS = [
   {
     id: 'incidentes',
     label: 'Incidentes y Emergencias',
+    icon: AlertCircle,
     items: [
       { to: '/reporte-flash', label: 'Reporte Flash / DIAT', icon: Zap },
       { to: '/incidentes', label: 'Incidentes / Accidentes', icon: AlertCircle },
@@ -121,22 +128,35 @@ export default function SsoLayout() {
     return 'sap';
   });
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+  // Menú lateral: inicia compacto por defecto (no anclado), igual que PULSER TMS
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('gaval_sso_sidebar_collapsed');
-      return saved === null ? true : saved === 'true';
+      return localStorage.getItem('gaval_sso_sidebar_pinned') === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const enterTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    superadmin: true,
-    resumen: true,
-    personas: true,
-    documentos: true,
-    terreno: true,
-    incidentes: true,
+  const isSidebarVisible = sidebarPinned || sidebarOpen || isHovered;
+
+  const findActiveGroupId = (pathname: string): string | null => {
+    if (pathname.startsWith('/super-admin')) return 'superadmin';
+    for (const g of NAV_GROUPS) {
+      if (g.items.some((it) => pathname === it.to || pathname.startsWith(`${it.to}/`))) {
+        return g.id;
+      }
+    }
+    return null;
+  };
+
+  // Solo el módulo donde trabaja el usuario parte abierto; los demás parten compactos
+  const [expandedGroups, setExpandedGroups] = useState<string[]>(() => {
+    const active = findActiveGroupId(location.pathname);
+    return active ? [active] : [];
   });
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -163,13 +183,65 @@ export default function SsoLayout() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('gaval_sso_sidebar_collapsed', String(sidebarCollapsed));
+      localStorage.setItem('gaval_sso_sidebar_pinned', String(sidebarPinned));
     } catch {}
-  }, [sidebarCollapsed]);
+  }, [sidebarPinned]);
 
   useEffect(() => {
     logActivity(location.pathname, 'Visita de Módulo');
+    const active = findActiveGroupId(location.pathname);
+    if (active) {
+      setExpandedGroups([active]);
+    }
   }, [location.pathname]);
+
+  useEffect(() => {
+    return () => {
+      if (enterTimeoutRef.current) clearTimeout(enterTimeoutRef.current);
+      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    };
+  }, []);
+
+  const handleMouseEnter = () => {
+    if (sidebarPinned) return;
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    if (enterTimeoutRef.current) clearTimeout(enterTimeoutRef.current);
+    // Retardo suave de intención (130ms) idéntico a Pulser para evitar aperturas bruscas
+    enterTimeoutRef.current = setTimeout(() => {
+      setIsHovered(true);
+    }, 130);
+  };
+
+  const handleMouseLeave = () => {
+    if (sidebarPinned) return;
+    if (enterTimeoutRef.current) clearTimeout(enterTimeoutRef.current);
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    // Cierre suave y amortiguado (320ms) idéntico a Pulser
+    hoverTimeoutRef.current = setTimeout(() => {
+      setIsHovered(false);
+      setSidebarOpen(false);
+    }, 320);
+  };
+
+  const toggleSidebarPin = () => {
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    if (enterTimeoutRef.current) clearTimeout(enterTimeoutRef.current);
+    setSidebarPinned((prev) => {
+      const next = !prev;
+      setSidebarOpen(next);
+      setIsHovered(false);
+      return next;
+    });
+  };
+
+  const closeTransientSidebar = () => {
+    setMobileOpen(false);
+    if (sidebarPinned) return;
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+    if (enterTimeoutRef.current) clearTimeout(enterTimeoutRef.current);
+    setIsHovered(false);
+    setSidebarOpen(false);
+  };
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -213,7 +285,9 @@ export default function SsoLayout() {
   }, [currentUser?.nombre]);
 
   const toggleGroup = (id: string) => {
-    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+    setExpandedGroups((prev) =>
+      prev.includes(id) ? prev.filter((g) => g !== id) : [id]
+    );
   };
 
   const handleResetDemo = () => {
@@ -259,39 +333,66 @@ export default function SsoLayout() {
   };
 
   const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => {
-    const collapsed = !isMobile && sidebarCollapsed;
+    const expanded = isMobile || isSidebarVisible;
+    const activeGroupId = findActiveGroupId(location.pathname);
+
     return (
       <div
-        className={`flex flex-col h-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-800 transition-all duration-200 ${
-          collapsed ? 'w-16' : 'w-64'
+        className={`flex flex-col h-full bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-800 transition-[width] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-[width] overflow-hidden ${
+          expanded ? 'w-64' : 'w-16'
         }`}
       >
-        {/* Cabecera de marca limpia */}
+        {/* Cabecera de marca + botón Fijar/Desanclar (idéntico a Pulser) */}
         <div
-          className={`h-14 border-b border-slate-200 dark:border-slate-800 flex items-center shrink-0 ${
-            collapsed ? 'justify-center px-2' : 'justify-between px-4'
+          className={`h-14 border-b border-slate-200 dark:border-slate-800 flex items-center shrink-0 transition-all duration-300 ${
+            expanded ? 'justify-between px-3.5' : 'justify-center px-2'
           }`}
         >
           <button
             type="button"
-            onClick={() => navigate('/dashboard')}
+            onClick={() => {
+              navigate('/dashboard');
+              closeTransientSidebar();
+            }}
             className="flex items-center gap-2.5 min-w-0 cursor-pointer"
             title="GAVAL SSO — Prevención & Normativa"
           >
-            <div className="w-8 h-8 rounded-lg bg-slate-700 dark:bg-slate-700 flex items-center justify-center shrink-0 shadow-sm">
+            <div className="w-8 h-8 rounded-lg bg-slate-700 flex items-center justify-center shrink-0 shadow-sm">
               <ShieldCheck className="w-4 h-4 text-white" />
             </div>
-            {!collapsed && (
-              <div className="text-left min-w-0">
-                <p className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100 leading-none truncate">
-                  GAVAL SSO
-                </p>
-                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                  Prevención &amp; Normativa
-                </p>
-              </div>
-            )}
+            <div
+              className={`text-left min-w-0 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden whitespace-nowrap ${
+                expanded ? 'opacity-100 max-w-[160px] translate-x-0' : 'opacity-0 max-w-0 -translate-x-3 pointer-events-none'
+              }`}
+            >
+              <p className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100 leading-none truncate">
+                GAVAL SSO
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Prevención &amp; Normativa
+              </p>
+            </div>
           </button>
+
+          {!isMobile && expanded && (
+            <button
+              type="button"
+              onClick={toggleSidebarPin}
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                sidebarPinned
+                  ? 'bg-slate-200/80 dark:bg-slate-800 border-slate-400 text-slate-800 dark:text-white'
+                  : 'border-transparent text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={
+                sidebarPinned
+                  ? 'Desanclar menú lateral (volver a ocultar automáticamente)'
+                  : 'Fijar menú lateral siempre visible'
+              }
+            >
+              {sidebarPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            </button>
+          )}
+
           {isMobile && (
             <button
               type="button"
@@ -303,123 +404,165 @@ export default function SsoLayout() {
           )}
         </div>
 
-        {/* Navegación desplegable */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-3">
-          {/* Bloque Súper Administrador */}
+        {/* Navegación: en modo compacto solo íconos de grupo; expandido abre solo el módulo activo */}
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1.5">
+          {/* Grupo Súper Administrador */}
           <div>
-            {!collapsed && (
+            {expanded ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isSuperAdmin) {
+                      toggleGroup('superadmin');
+                    } else {
+                      handleSwitchToSuperAdmin();
+                    }
+                  }}
+                  className={`sso-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activeGroupId === 'superadmin'
+                      ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-900 dark:text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Crown className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Súper Administrador</span>
+                  </span>
+                  {isSuperAdmin &&
+                    (expandedGroups.includes('superadmin') ? (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                    ))}
+                </button>
+                {isSuperAdmin && expandedGroups.includes('superadmin') && (
+                  <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
+                    {SUPER_ADMIN_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          end={item.to === '/super-admin'}
+                          onClick={closeTransientSidebar}
+                          className={({ isActive }) =>
+                            `flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                              isActive
+                                ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                            }`
+                          }
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={() => toggleGroup('superadmin')}
-                className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800 dark:text-slate-400 cursor-pointer"
+                onClick={handleSwitchToSuperAdmin}
+                title="Súper Administrador"
+                className={`sso-nav-item w-full flex items-center justify-center py-2.5 rounded-lg transition-colors cursor-pointer ${
+                  activeGroupId === 'superadmin'
+                    ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                }`}
               >
-                <span>Súper Administrador</span>
-                {openGroups.superadmin ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
+                <Crown className="w-4 h-4 shrink-0" />
               </button>
-            )}
-            {(collapsed || openGroups.superadmin) && (
-              <div className="space-y-0.5 mt-1">
-                {isSuperAdmin ? (
-                  SUPER_ADMIN_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.to === '/super-admin'}
-                        title={item.label}
-                        onClick={() => setMobileOpen(false)}
-                        className={({ isActive }) =>
-                          `flex items-center ${
-                            collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-2.5 py-2'
-                          } rounded-lg text-xs font-medium transition-colors ${
-                            isActive
-                              ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                          }`
-                        }
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </NavLink>
-                    );
-                  })
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleSwitchToSuperAdmin}
-                    title="Ingresar a Súper Administrador (Gabriel Avalos)"
-                    className={`sso-nav-item w-full flex items-center ${
-                      collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-2.5 py-2'
-                    } rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer`}
-                  >
-                    <Crown className="w-4 h-4 shrink-0" />
-                    {!collapsed && <span className="truncate">Panel Súper Admin</span>}
-                  </button>
-                )}
-              </div>
             )}
           </div>
 
-          <div className="border-t border-slate-200/80 dark:border-slate-800" />
+          <div className="my-1.5 border-t border-slate-200/80 dark:border-slate-800" />
 
-          {/* Grupos funcionales */}
-          {NAV_GROUPS.map((group) => (
-            <div key={group.id}>
-              {!collapsed && (
+          {/* Grupos funcionales (acordeón compacto idéntico a Pulser) */}
+          {NAV_GROUPS.map((group) => {
+            const GroupIcon = group.icon;
+            const isGroupOpen = expandedGroups.includes(group.id);
+            const isGroupActive = activeGroupId === group.id;
+
+            if (!expanded) {
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => {
+                    setExpandedGroups([group.id]);
+                    setSidebarOpen(true);
+                  }}
+                  title={group.label}
+                  className={`sso-nav-item w-full flex items-center justify-center py-2.5 rounded-lg transition-colors cursor-pointer ${
+                    isGroupActive
+                      ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  <GroupIcon className="w-4 h-4 shrink-0" />
+                </button>
+              );
+            }
+
+            return (
+              <div key={group.id}>
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.id)}
-                  className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300 cursor-pointer"
+                  className={`sso-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    isGroupActive
+                      ? 'bg-slate-200/60 dark:bg-slate-800 text-slate-900 dark:text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                  }`}
                 >
-                  <span className="truncate">{group.label}</span>
-                  {openGroups[group.id] ? (
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <GroupIcon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{group.label}</span>
+                  </span>
+                  {isGroupOpen ? (
                     <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                   ) : (
                     <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                   )}
                 </button>
-              )}
-              {(collapsed || openGroups[group.id]) && (
-                <div className="space-y-0.5 mt-1">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        title={item.label}
-                        onClick={() => setMobileOpen(false)}
-                        className={({ isActive }) =>
-                          `flex items-center ${
-                            collapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-2.5 py-2'
-                          } rounded-lg text-xs font-medium transition-colors ${
-                            isActive
-                              ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                          }`
-                        }
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </NavLink>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ))}
+
+                {isGroupOpen && (
+                  <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={closeTransientSidebar}
+                          className={({ isActive }) =>
+                            `flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                              isActive
+                                ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                            }`
+                          }
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
         {/* Pie discreto del sidebar expandido */}
-        {!collapsed && (
-          <div className="px-3 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+        {expanded && (
+          <div className="px-3 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
             <span className="truncate font-medium">{currentUser?.nombre}</span>
-            <span className="font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+            <span className="font-semibold text-slate-700 dark:text-slate-300 shrink-0 ml-2">
               SSO {kpis.ssoScore}%
             </span>
           </div>
@@ -430,8 +573,12 @@ export default function SsoLayout() {
 
   return (
     <div className="sso-app-shell min-h-screen flex bg-[#f4f6f9] dark:bg-slate-950 text-slate-800 dark:text-slate-100">
-      {/* Sidebar Desktop colapsable */}
-      <aside className="hidden lg:block shrink-0">
+      {/* Sidebar Desktop: automático con mouse (velocidad reducida 500ms) + manual/anclable */}
+      <aside
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        className="hidden lg:block shrink-0 z-40"
+      >
         <div className="sticky top-0 h-screen">
           <SidebarContent />
         </div>
@@ -456,18 +603,18 @@ export default function SsoLayout() {
         >
           {/* Izquierda: Toggle sidebar + Buscador + Selector de Empresa */}
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            {/* Botón hamburguesa: en desktop colapsa/expande, en móvil abre drawer */}
+            {/* Botón hamburguesa: en desktop fija/desancla el menú lateral, en móvil abre drawer */}
             <button
               type="button"
               onClick={() => {
                 if (window.innerWidth >= 1024) {
-                  setSidebarCollapsed((prev) => !prev);
+                  toggleSidebarPin();
                 } else {
                   setMobileOpen(true);
                 }
               }}
               className="sap-header-btn p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-200 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-              title={sidebarCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
+              title={sidebarPinned ? 'Desanclar menú lateral (modo automático)' : 'Fijar menú lateral abierto'}
             >
               <Menu className="w-4 h-4" />
             </button>
