@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   XCircle,
   X,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import Swal from 'sweetalert2';
@@ -26,6 +28,8 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
     addCompany,
     toggleCompanyStatus,
     addUser,
+    updateUser,
+    deleteUser,
     toggleUserStatus,
   } = useSsoAuth();
 
@@ -39,12 +43,13 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
   const [compModo, setCompModo] = useState<'blanco' | 'demo'>('blanco');
 
   const [showNewUser, setShowNewUser] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [uNombre, setUNombre] = useState('');
   const [uEmail, setUEmail] = useState('');
   const [uRut, setURut] = useState('');
   const [uTelefono, setUTelefono] = useState('');
   const [uEmpresaId, setUEmpresaId] = useState(activeCompany.id);
-  const [uRol, setURol] = useState<SsoRoleName>('Administrador');
+  const [uRol, setURol] = useState<SsoRoleName>('Experto SSO');
   const [uPassword, setUPassword] = useState('');
   const [uCambioObligatorio, setUCambioObligatorio] = useState(true);
 
@@ -145,10 +150,71 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
     });
   };
 
+  const openCreateUserModal = () => {
+    setEditingUserId(null);
+    setUNombre('');
+    setUEmail('');
+    setURut('');
+    setUTelefono('');
+    setUEmpresaId(activeCompany.id);
+    setURol('Experto SSO');
+    setUPassword('');
+    setUCambioObligatorio(true);
+    setShowNewUser(true);
+  };
+
+  const openEditUserModal = (u: SsoUserRecord) => {
+    setEditingUserId(u.id);
+    setUNombre(u.nombre);
+    setUEmail(u.email);
+    setURut(u.rut || '');
+    setUTelefono(u.telefono || '');
+    setUEmpresaId(u.empresaId);
+    setURol(u.rolNombre);
+    setUPassword(u.password || '');
+    setUCambioObligatorio(u.cambioClavePendiente);
+    setShowNewUser(true);
+  };
+
+  const handleDeleteUser = (u: SsoUserRecord) => {
+    Swal.fire({
+      icon: 'warning',
+      title: `¿Eliminar a ${u.nombre}?`,
+      text: `Se eliminará su acceso (${u.email}) de la plataforma y de Supabase.`,
+      showCancelButton: true,
+      confirmButtonText: 'Sí, eliminar',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#e11d48',
+    }).then((res) => {
+      if (res.isConfirmed) {
+        deleteUser(u.id);
+        Swal.fire({ icon: 'success', title: 'Usuario eliminado', timer: 1300, showConfirmButton: false });
+      }
+    });
+  };
+
   const handleCreateUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uNombre.trim() || !uEmail.trim()) return;
     const tempPass = uPassword.trim() || uRut.trim() || 'Sso2026!';
+
+    if (editingUserId) {
+      updateUser(editingUserId, {
+        nombre: uNombre.trim(),
+        email: uEmail.trim(),
+        rut: uRut.trim(),
+        telefono: uTelefono.trim(),
+        empresaId: uEmpresaId,
+        rolNombre: uRol,
+        password: tempPass,
+        cambioClavePendiente: uCambioObligatorio,
+      });
+      setShowNewUser(false);
+      setEditingUserId(null);
+      Swal.fire({ icon: 'success', title: 'Usuario actualizado', timer: 1400, showConfirmButton: false });
+      return;
+    }
+
     const created = addUser({
       nombre: uNombre.trim(),
       email: uEmail.trim(),
@@ -160,6 +226,7 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
       cambioClavePendiente: uCambioObligatorio,
     });
     setShowNewUser(false);
+    setEditingUserId(null);
     setUNombre('');
     setUEmail('');
     setURut('');
@@ -290,8 +357,8 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => setShowNewUser(true)}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5"
+              onClick={openCreateUserModal}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Crear Usuario e Invitar
             </button>
@@ -332,13 +399,35 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
                         </button>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openInvitationModal(u)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-black inline-flex items-center gap-1"
-                        >
-                          <Send className="w-3.5 h-3.5" /> Invitar
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openInvitationModal(u)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Send className="w-3.5 h-3.5" /> Invitar
+                          </button>
+                          {u.email.toLowerCase() !== 'gavalos@gaval.cl' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditUserModal(u)}
+                                title="Editar usuario"
+                                className="px-2 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" /> Editar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUser(u)}
+                                title="Eliminar usuario"
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-400 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -442,8 +531,8 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <form onSubmit={handleCreateUser} className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 space-y-3 border border-slate-200 dark:border-slate-800">
             <div className="flex justify-between items-center">
-              <h3 className="font-black text-base">Crear Usuario e Invitar</h3>
-              <button type="button" onClick={() => setShowNewUser(false)}><X className="w-5 h-5 text-slate-400" /></button>
+              <h3 className="font-black text-base">{editingUserId ? 'Editar Usuario' : 'Crear Usuario e Invitar'}</h3>
+              <button type="button" onClick={() => { setShowNewUser(false); setEditingUserId(null); }}><X className="w-5 h-5 text-slate-400" /></button>
             </div>
             <input required value={uNombre} onChange={(e) => setUNombre(e.target.value)} placeholder="Nombre completo *" className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm" />
             <input required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="Correo electrónico *" className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm" />
@@ -457,17 +546,19 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
               ))}
             </select>
             <select value={uRol} onChange={(e) => setURol(e.target.value as SsoRoleName)} className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm">
+              <option value="Experto SSO">Experto SSO (Prevención de Riesgos)</option>
               <option value="Administrador">Administrador</option>
               <option value="Prevencionista">Prevencionista</option>
               <option value="Solo Lectura">Solo Lectura</option>
-              <option value="Súper Administrador">Súper Administrador</option>
             </select>
             <input value={uPassword} onChange={(e) => setUPassword(e.target.value)} placeholder="Contraseña temporal (por defecto RUT o Sso2026!)" className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm" />
             <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
               <input type="checkbox" checked={uCambioObligatorio} onChange={(e) => setUCambioObligatorio(e.target.checked)} />
               Exigir cambio de contraseña en el 1er ingreso
             </label>
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black">Crear y Generar Invitación</button>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer">
+              {editingUserId ? 'Guardar Cambios' : 'Crear y Generar Invitación'}
+            </button>
           </form>
         </div>
       )}
