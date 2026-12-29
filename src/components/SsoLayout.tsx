@@ -115,6 +115,7 @@ export default function SsoLayout() {
     setActiveCompanyId,
     logout,
     logActivity,
+    updateLogDuration,
   } = useSsoAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -187,11 +188,59 @@ export default function SsoLayout() {
   }, [sidebarPinned]);
 
   useEffect(() => {
-    logActivity(location.pathname, 'Visita de Módulo');
-    const active = findActiveGroupId(location.pathname);
+    const p = location.pathname;
+    const active = findActiveGroupId(p);
     if (active) {
       setExpandedGroups([active]);
     }
+    // Ignorar '/' que redirige inmediatamente a '/dashboard' para no duplicar registros
+    if (p === '/' || p === '') return;
+
+    const MODULE_LABELS: Record<string, string> = {
+      '/dashboard': 'Dashboard SSO',
+      '/indicadores': 'Indicadores KPIs',
+      '/reportes': 'Reportes Ejecutivos',
+      '/trabajadores': 'Trabajadores',
+      '/contratistas': 'Contratistas',
+      '/documental': 'Control Documental',
+      '/creador-documentos': 'Creador de Documentos',
+      '/normativo': 'Cumplimiento Normativo',
+      '/riesgos': 'Matriz de Riesgos (IPER)',
+      '/epp': 'Gestión de EPP',
+      '/charlas': 'Charlas & Capacitaciones',
+      '/inspecciones': 'Inspecciones & Auditorías',
+      '/reporte-flash': 'Reporte Flash',
+      '/incidentes': 'Incidentes & Accidentes',
+      '/hallazgos': 'Hallazgos & Acciones',
+      '/extintores': 'Extintores & Equipos',
+      '/emergencias': 'Emergencias',
+      '/usuarios': 'Usuarios & Invitaciones',
+      '/super-admin': 'Súper Administrador',
+      '/super-admin/actividad': 'Log de Actividad',
+    };
+
+    const label = MODULE_LABELS[p] || p;
+    const logId = logActivity(label, 'Visita de Módulo', p);
+    const startTs = Date.now();
+
+    const flushDuration = () => {
+      const secs = Math.round((Date.now() - startTs) / 1000);
+      if (secs >= 2) updateLogDuration(logId, secs);
+    };
+
+    const timer = setInterval(flushDuration, 15000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushDuration();
+    };
+    window.addEventListener('pagehide', flushDuration);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pagehide', flushDuration);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      flushDuration();
+    };
   }, [location.pathname]);
 
   useEffect(() => {

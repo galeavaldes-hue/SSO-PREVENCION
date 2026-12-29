@@ -34,7 +34,21 @@ export interface SsoActivityLog {
   modulo: string;
   accion: string;
   detalle: string;
+  duracionSeg?: number;
+  dispositivo?: string;
 }
+
+export const detectSsoDevice = (): 'PC' | 'Tablet' | 'Celular' => {
+  if (typeof navigator === 'undefined') return 'PC';
+  const ua = navigator.userAgent || '';
+  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (window.innerWidth >= 768 && window.innerWidth <= 1024 && 'ontouchstart' in window)) {
+    return 'Tablet';
+  }
+  if (/Mobi|Android|iPhone|iPod|Windows Phone/i.test(ua) || window.innerWidth < 768) {
+    return 'Celular';
+  }
+  return 'PC';
+};
 
 const AUTH_STORAGE_KEY = 'gaval_sso_auth_v2';
 const SUPER_ADMIN_EMAIL = 'gavalos@gaval.cl';
@@ -125,7 +139,8 @@ interface SsoAuthContextValue {
   updateUser: (id: string, updates: Partial<SsoUserRecord>) => void;
   deleteUser: (id: string) => void;
   toggleUserStatus: (id: string) => void;
-  logActivity: (modulo: string, accion: string, detalle?: string) => void;
+  logActivity: (modulo: string, accion: string, detalle?: string) => string;
+  updateLogDuration: (logId: string, duracionSeg: number) => void;
   generateInvitationText: (userObj: SsoUserRecord) => string;
 }
 
@@ -165,6 +180,8 @@ const mapLogFromDb = (row: any): SsoActivityLog => ({
   modulo: row.modulo,
   accion: row.accion,
   detalle: row.detalle || '',
+  duracionSeg: typeof row.duracion_seg === 'number' ? row.duracion_seg : 0,
+  dispositivo: row.dispositivo || 'PC',
 });
 
 export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
@@ -292,6 +309,8 @@ export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
         modulo: entry.modulo,
         accion: entry.accion,
         detalle: entry.detalle,
+        duracion_seg: entry.duracionSeg || 0,
+        dispositivo: entry.dispositivo || 'PC',
       })
       .then(() => {});
   };
@@ -301,11 +320,12 @@ export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
     user: SsoUserRecord | null,
     modulo: string,
     accion: string,
-    detalle = ''
+    detalle = '',
+    forcedId?: string
   ): SsoActivityLog[] => {
     const comp = prev.companies.find((c) => c.id === (user?.empresaId || prev.activeCompanyId));
     const entry: SsoActivityLog = {
-      id: `log-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      id: forcedId || `log-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       fechaHora: new Date().toISOString(),
       usuarioNombre: user?.nombre || 'Sistema',
       usuarioEmail: user?.email || '-',
@@ -313,6 +333,8 @@ export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
       modulo,
       accion,
       detalle,
+      duracionSeg: 0,
+      dispositivo: detectSsoDevice(),
     };
     persistLogToDb(entry);
     return [entry, ...prev.logs].slice(0, 500);
@@ -606,14 +628,31 @@ export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const logActivity = (modulo: string, accion: string, detalle = '') => {
+  const logActivity = (modulo: string, accion: string, detalle = ''): string => {
+    const id = `log-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     setStore((prev) => {
       const usr = prev.users.find((u) => u.id === prev.sessionUserId) || null;
       return {
         ...prev,
-        logs: appendLog(prev, usr, modulo, accion, detalle),
+        logs: appendLog(prev, usr, modulo, accion, detalle, id),
       };
     });
+    return id;
+  };
+
+  const updateLogDuration = (logId: string, duracionSeg: number) => {
+    if (!logId || duracionSeg <= 0) return;
+    const secs = Math.min(Math.round(duracionSeg), 7200);
+    ssoSupabase
+      .from('sso_log_actividad')
+      .update({ duracion_seg: secs })
+      .eq('id', logId)
+      .then(() => {});
+
+    setStore((prev) => ({
+      ...prev,
+      logs: prev.logs.map((l) => (l.id === logId ? { ...l, duracionSeg: secs } : l)),
+    }));
   };
 
   const setActiveCompanyId = (id: string) => {
@@ -644,6 +683,7 @@ export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
         deleteUser,
         toggleUserStatus,
         logActivity,
+        updateLogDuration,
         generateInvitationText,
       }}
     >

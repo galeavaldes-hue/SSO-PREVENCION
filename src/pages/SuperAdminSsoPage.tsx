@@ -13,6 +13,11 @@ import {
   X,
   Pencil,
   Trash2,
+  Clock,
+  Monitor,
+  Smartphone,
+  EyeOff,
+  BarChart3,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import Swal from 'sweetalert2';
@@ -55,6 +60,7 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
 
   const [logSearch, setLogSearch] = useState('');
   const [logEmpresaFilter, setLogEmpresaFilter] = useState('TODAS');
+  const [hideGabrielLogs, setHideGabrielLogs] = useState(true);
 
   const openInvitationModal = (userObj: SsoUserRecord, customTitle = 'Invitación de Acceso a GAVAL SSO') => {
     const portalUrl = window.location.origin;
@@ -235,23 +241,153 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
     openInvitationModal(created, 'Usuario creado — Enviar Invitación');
   };
 
+  const formatDuration = (secs?: number) => {
+    const s = Math.max(0, Math.round(secs || 0));
+    if (s === 0) return '—';
+    if (s < 60) return `${s} s`;
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    if (m < 60) return r > 0 ? `${m}m ${r}s` : `${m}m`;
+    const h = Math.floor(m / 60);
+    return `${h}h ${m % 60}m`;
+  };
+
   const filteredLogs = useMemo(() => {
     return logs.filter((l) => {
+      // Limpiar rutas raíz '/' duplicadas de versiones previas
+      if (l.modulo === '/' && l.accion === 'Visita de Módulo') return false;
+      if (hideGabrielLogs && (l.usuarioEmail?.toLowerCase() === 'gavalos@gaval.cl' || l.usuarioNombre === 'Gabriel Avalos')) {
+        return false;
+      }
       if (logEmpresaFilter !== 'TODAS' && l.empresaNombre !== logEmpresaFilter) return false;
       const q = logSearch.toLowerCase();
       return (
         !q ||
         l.usuarioNombre.toLowerCase().includes(q) ||
+        l.usuarioEmail.toLowerCase().includes(q) ||
         l.modulo.toLowerCase().includes(q) ||
         l.accion.toLowerCase().includes(q) ||
         l.detalle.toLowerCase().includes(q)
       );
     });
-  }, [logs, logSearch, logEmpresaFilter]);
+  }, [logs, logSearch, logEmpresaFilter, hideGabrielLogs]);
+
+  const logAnalytics = useMemo(() => {
+    const byUser = new Map<string, {
+      nombre: string;
+      email: string;
+      empresa: string;
+      dispositivo: string;
+      ultimoAcceso: string;
+      totalSeg: number;
+      visitas: number;
+      timestamps: number[];
+      modulos: Map<string, number>;
+    }>();
+
+    const globalModules = new Map<string, number>();
+
+    filteredLogs.forEach((l) => {
+      const key = (l.usuarioEmail && l.usuarioEmail !== '-' ? l.usuarioEmail : l.usuarioNombre).toLowerCase();
+      const ts = new Date(l.fechaHora).getTime() || 0;
+      let rec = byUser.get(key);
+      if (!rec) {
+        rec = {
+          nombre: l.usuarioNombre,
+          email: l.usuarioEmail,
+          empresa: l.empresaNombre,
+          dispositivo: l.dispositivo || 'PC',
+          ultimoAcceso: l.fechaHora,
+          totalSeg: 0,
+          visitas: 0,
+          timestamps: [],
+          modulos: new Map(),
+        };
+        byUser.set(key, rec);
+      }
+      if (ts > new Date(rec.ultimoAcceso).getTime()) {
+        rec.ultimoAcceso = l.fechaHora;
+        rec.dispositivo = l.dispositivo || rec.dispositivo;
+      }
+      rec.totalSeg += l.duracionSeg || 0;
+      rec.visitas += 1;
+      rec.timestamps.push(ts);
+      if (l.modulo && l.modulo !== 'Acceso' && l.modulo !== '/') {
+        rec.modulos.set(l.modulo, (rec.modulos.get(l.modulo) || 0) + 1);
+        globalModules.set(l.modulo, (globalModules.get(l.modulo) || 0) + 1);
+      }
+    });
+
+    // Estimar sesiones (brechas > 20 min) y duración mínima de sesión cuando duracionSeg aún no se registró
+    let totalSesiones = 0;
+    let totalSegGlobal = 0;
+
+    const userSummaries = Array.from(byUser.values()).map((u) => {
+      const sortedTs = [...u.timestamps].sort((a, b) => a - b);
+      let sesiones = sortedTs.length > 0 ? 1 : 0;
+      let spanSeg = 0;
+      let sessionStart = sortedTs[0] || 0;
+      let prevTs = sortedTs[0] || 0;
+      for (let i = 1; i < sortedTs.length; i++) {
+        const diff = sortedTs[i] - prevTs;
+        if (diff > 20 * 60 * 1000) {
+          spanSeg += Math.max(0, Math.round((prevTs - sessionStart) / 1000));
+          sesiones += 1;
+          sessionStart = sortedTs[i];
+        }
+        prevTs = sortedTs[i];
+      }
+      if (sortedTs.length > 0) {
+        spanSeg += Math.max(0, Math.round((prevTs - sessionStart) / 1000));
+      }
+      const effectiveSeg = Math.max(u.totalSeg, spanSeg);
+      totalSesiones += sesiones;
+      totalSegGlobal += effectiveSeg;
+
+      const topModulos = Array.from(u.modulos.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([m, c]) => `${m} (${c})`);
+
+      return {
+        nombre: u.nombre,
+        email: u.email,
+        empresa: u.empresa,
+        dispositivo: u.dispositivo,
+        ultimoAcceso: u.ultimoAcceso,
+        sesiones,
+        visitas: u.visitas,
+        effectiveSeg,
+        topModulos,
+      };
+    }).sort((a, b) => new Date(b.ultimoAcceso).getTime() - new Date(a.ultimoAcceso).getTime());
+
+    const topModuleEntry = Array.from(globalModules.entries()).sort((a, b) => b[1] - a[1])[0];
+
+    return {
+      usuariosActivos: userSummaries.length,
+      totalSesiones,
+      totalSegGlobal,
+      topModuleLabel: topModuleEntry ? `${topModuleEntry[0]} (${topModuleEntry[1]})` : 'Sin datos',
+      userSummaries,
+    };
+  }, [filteredLogs]);
 
   const exportLogsExcel = () => {
+    const rows = filteredLogs.map((l) => ({
+      Fecha_Hora: new Date(l.fechaHora).toLocaleString('es-CL'),
+      Usuario: l.usuarioNombre,
+      Email: l.usuarioEmail,
+      Dispositivo: l.dispositivo || 'PC',
+      Empresa: l.empresaNombre,
+      Modulo: l.modulo,
+      Tiempo_Seg: l.duracionSeg || 0,
+      Tiempo_Legible: formatDuration(l.duracionSeg),
+      Accion: l.accion,
+      Detalle: l.detalle || '',
+    }));
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filteredLogs), 'Log Actividad SSO');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Log Actividad SSO');
     XLSX.writeFile(wb, `Log_Actividad_SSO_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
@@ -438,68 +574,183 @@ export default function SuperAdminSsoPage({ defaultTab = 'empresas' }: { default
         </div>
       )}
 
-      {/* TAB 3: LOG DE ACTIVIDAD */}
+      {/* TAB 3: LOG DE ACTIVIDAD — RADAR EJECUTIVO */}
       {tab === 'actividad' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
-          <div className="flex flex-col md:flex-row gap-3 justify-between">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                value={logSearch}
-                onChange={(e) => setLogSearch(e.target.value)}
-                placeholder="Buscar por usuario, módulo o acción..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm"
-              />
+        <div className="space-y-4">
+          {/* KPIs Ejecutivos */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                <span>Usuarios Activos</span>
+                <Users className="w-4 h-4 text-emerald-500" />
+              </div>
+              <p className="text-2xl font-black mt-1">{logAnalytics.usuariosActivos}</p>
             </div>
-            <select
-              value={logEmpresaFilter}
-              onChange={(e) => setLogEmpresaFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
-            >
-              <option value="TODAS">Todas las Empresas</option>
-              {companies.map((c) => (
-                <option key={c.id} value={c.nombre}>{c.nombre}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={exportLogsExcel}
-              className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1.5"
-            >
-              <Download className="w-4 h-4" /> Exportar Excel
-            </button>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                <span>Sesiones Registradas</span>
+                <Activity className="w-4 h-4 text-blue-500" />
+              </div>
+              <p className="text-2xl font-black mt-1">{logAnalytics.totalSesiones}</p>
+            </div>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                <span>Tiempo Total Navegado</span>
+                <Clock className="w-4 h-4 text-amber-500" />
+              </div>
+              <p className="text-2xl font-black mt-1">{formatDuration(logAnalytics.totalSegGlobal)}</p>
+            </div>
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                <span>Módulo Más Visitado</span>
+                <BarChart3 className="w-4 h-4 text-indigo-500" />
+              </div>
+              <p className="text-sm font-black mt-2 truncate" title={logAnalytics.topModuleLabel}>
+                {logAnalytics.topModuleLabel}
+              </p>
+            </div>
           </div>
 
-          <div className="overflow-x-auto max-h-96 overflow-y-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500 sticky top-0">
-                <tr>
-                  <th className="py-2.5 px-4">Fecha / Hora</th>
-                  <th className="py-2.5 px-4">Usuario</th>
-                  <th className="py-2.5 px-4">Empresa</th>
-                  <th className="py-2.5 px-4">Módulo</th>
-                  <th className="py-2.5 px-4">Acción / Detalle</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredLogs.map((l) => (
-                  <tr key={l.id}>
-                    <td className="py-2.5 px-4 text-xs font-mono">{new Date(l.fechaHora).toLocaleString('es-CL')}</td>
-                    <td className="py-2.5 px-4 text-xs font-bold">{l.usuarioNombre}</td>
-                    <td className="py-2.5 px-4 text-xs">{l.empresaNombre}</td>
-                    <td className="py-2.5 px-4 text-xs font-bold text-indigo-600 dark:text-indigo-400">{l.modulo}</td>
-                    <td className="py-2.5 px-4 text-xs">{l.accion}{l.detalle ? ` — ${l.detalle}` : ''}</td>
-                  </tr>
+          {/* Resumen por Usuario Invitado / Prospecto */}
+          {logAnalytics.userSummaries.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-500">
+                Resumen por Usuario (Tiempo, Dispositivo e Interés)
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 px-3">Usuario</th>
+                      <th className="py-2 px-3">Dispositivo</th>
+                      <th className="py-2 px-3">Último Acceso</th>
+                      <th className="py-2 px-3 text-center">Sesiones</th>
+                      <th className="py-2 px-3">Tiempo Navegado</th>
+                      <th className="py-2 px-3">Módulos Más Vistos</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {logAnalytics.userSummaries.map((u) => (
+                      <tr key={u.email + u.nombre}>
+                        <td className="py-2.5 px-3">
+                          <p className="font-bold text-slate-800 dark:text-slate-100">{u.nombre}</p>
+                          <p className="text-[11px] text-slate-400">{u.empresa}</p>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            u.dispositivo === 'Celular'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                          }`}>
+                            {u.dispositivo === 'Celular' ? <Smartphone className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
+                            {u.dispositivo}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">{new Date(u.ultimoAcceso).toLocaleString('es-CL')}</td>
+                        <td className="py-2.5 px-3 text-center font-black">{u.sesiones}</td>
+                        <td className="py-2.5 px-3 font-bold text-emerald-700 dark:text-emerald-400">
+                          {formatDuration(u.effectiveSeg)}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">
+                          {u.topModulos.length > 0 ? u.topModulos.join(' · ') : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Filtros + Detalle Cronológico */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-center">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder="Buscar por usuario, módulo o acción..."
+                  className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setHideGabrielLogs((v) => !v)}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                  hideGabrielLogs
+                    ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-300'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                {hideGabrielLogs ? 'Ocultando mis visitas (Gabriel)' : 'Mostrando mis visitas'}
+              </button>
+              <select
+                value={logEmpresaFilter}
+                onChange={(e) => setLogEmpresaFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
+              >
+                <option value="TODAS">Todas las Empresas</option>
+                {companies.map((c) => (
+                  <option key={c.id} value={c.nombre}>{c.nombre}</option>
                 ))}
-                {filteredLogs.length === 0 && (
+              </select>
+              <button
+                type="button"
+                onClick={exportLogsExcel}
+                className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4" /> Exportar Excel
+              </button>
+            </div>
+
+            <div className="overflow-x-auto max-h-96 overflow-y-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500 sticky top-0">
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-400 text-xs">
-                      Sin actividad registrada aún.
-                    </td>
+                    <th className="py-2.5 px-4">Fecha / Hora</th>
+                    <th className="py-2.5 px-4">Usuario</th>
+                    <th className="py-2.5 px-4">Dispositivo</th>
+                    <th className="py-2.5 px-4">Empresa</th>
+                    <th className="py-2.5 px-4">Módulo</th>
+                    <th className="py-2.5 px-4">Tiempo</th>
+                    <th className="py-2.5 px-4">Acción / Detalle</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredLogs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="py-2.5 px-4 text-xs font-mono whitespace-nowrap">{new Date(l.fechaHora).toLocaleString('es-CL')}</td>
+                      <td className="py-2.5 px-4 text-xs font-bold">{l.usuarioNombre}</td>
+                      <td className="py-2.5 px-4 text-xs">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          l.dispositivo === 'Celular'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}>
+                          {l.dispositivo === 'Celular' ? <Smartphone className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
+                          {l.dispositivo || 'PC'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-xs">{l.empresaNombre}</td>
+                      <td className="py-2.5 px-4 text-xs font-bold text-indigo-600 dark:text-indigo-400">{l.modulo}</td>
+                      <td className="py-2.5 px-4 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                        {formatDuration(l.duracionSeg)}
+                      </td>
+                      <td className="py-2.5 px-4 text-xs">{l.accion}{l.detalle ? ` — ${l.detalle}` : ''}</td>
+                    </tr>
+                  ))}
+                  {filteredLogs.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-6 text-center text-slate-400 text-xs">
+                        Sin actividad externa registrada aún.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
