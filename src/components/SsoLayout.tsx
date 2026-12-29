@@ -113,7 +113,6 @@ export default function SsoLayout() {
     companies,
     activeCompany,
     setActiveCompanyId,
-    loginSuperAdminDirect,
     logout,
     logActivity,
   } = useSsoAuth();
@@ -324,12 +323,10 @@ export default function SsoLayout() {
     });
   };
 
-  const handleSwitchToSuperAdmin = () => {
+  const handleGoToSuperAdmin = () => {
+    if (!isSuperAdmin) return;
     setUserMenuOpen(false);
-    if (!isSuperAdmin) {
-      loginSuperAdminDirect();
-    }
-    setTimeout(() => navigate('/super-admin'), 50);
+    navigate('/super-admin');
   };
 
   const SidebarContent = ({ isMobile = false }: { isMobile?: boolean }) => {
@@ -406,79 +403,75 @@ export default function SsoLayout() {
 
         {/* Navegación: en modo compacto solo íconos de grupo; expandido abre solo el módulo activo */}
         <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1.5">
-          {/* Grupo Súper Administrador */}
-          <div>
-            {expanded ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isSuperAdmin) {
-                      toggleGroup('superadmin');
-                    } else {
-                      handleSwitchToSuperAdmin();
-                    }
-                  }}
-                  className={`sso-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    activeGroupId === 'superadmin'
-                      ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-900 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
+          {/* Grupo Súper Administrador — EXCLUSIVO Gabriel Avalos */}
+          {isSuperAdmin && (
+            <>
+              <div>
+                {expanded ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup('superadmin')}
+                      className={`sso-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        activeGroupId === 'superadmin'
+                          ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-900 dark:text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Crown className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Súper Administrador</span>
+                      </span>
+                      {expandedGroups.includes('superadmin') ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
+                    {expandedGroups.includes('superadmin') && (
+                      <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
+                        {SUPER_ADMIN_ITEMS.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <NavLink
+                              key={item.to}
+                              to={item.to}
+                              end={item.to === '/super-admin'}
+                              onClick={closeTransientSidebar}
+                              className={({ isActive }) =>
+                                `flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                                  isActive
+                                    ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                                }`
+                              }
+                            >
+                              <Icon className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </NavLink>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleGoToSuperAdmin}
+                    title="Súper Administrador"
+                    className={`sso-nav-item w-full flex items-center justify-center py-2.5 rounded-lg transition-colors cursor-pointer ${
+                      activeGroupId === 'superadmin'
+                        ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
                     <Crown className="w-4 h-4 shrink-0" />
-                    <span className="truncate">Súper Administrador</span>
-                  </span>
-                  {isSuperAdmin &&
-                    (expandedGroups.includes('superadmin') ? (
-                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                    ))}
-                </button>
-                {isSuperAdmin && expandedGroups.includes('superadmin') && (
-                  <div className="mt-1 ml-3 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-0.5">
-                    {SUPER_ADMIN_ITEMS.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <NavLink
-                          key={item.to}
-                          to={item.to}
-                          end={item.to === '/super-admin'}
-                          onClick={closeTransientSidebar}
-                          className={({ isActive }) =>
-                            `flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                              isActive
-                                ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                            }`
-                          }
-                        >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{item.label}</span>
-                        </NavLink>
-                      );
-                    })}
-                  </div>
+                  </button>
                 )}
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSwitchToSuperAdmin}
-                title="Súper Administrador"
-                className={`sso-nav-item w-full flex items-center justify-center py-2.5 rounded-lg transition-colors cursor-pointer ${
-                  activeGroupId === 'superadmin'
-                    ? 'sso-nav-active bg-slate-200/80 dark:bg-slate-800'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-                }`}
-              >
-                <Crown className="w-4 h-4 shrink-0" />
-              </button>
-            )}
-          </div>
-
-          <div className="my-1.5 border-t border-slate-200/80 dark:border-slate-800" />
+              </div>
+              <div className="my-1.5 border-t border-slate-200/80 dark:border-slate-800" />
+            </>
+          )}
 
           {/* Grupos funcionales (acordeón compacto idéntico a Pulser) */}
           {NAV_GROUPS.map((group) => {
@@ -854,18 +847,16 @@ export default function SsoLayout() {
                     </div>
                   </div>
 
-                  <div className="py-1">
-                    <button
-                      type="button"
-                      onClick={handleSwitchToSuperAdmin}
-                      className="w-full px-3 py-2 text-left flex items-center gap-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold cursor-pointer"
-                    >
-                      <Crown className="w-3.5 h-3.5 text-slate-600" />
-                      <span>
-                        {isSuperAdmin ? 'Panel Súper Administrador' : 'Activar Súper Admin (Gabriel)'}
-                      </span>
-                    </button>
-                    {isSuperAdmin && (
+                  {isSuperAdmin && (
+                    <div className="py-1">
+                      <button
+                        type="button"
+                        onClick={handleGoToSuperAdmin}
+                        className="w-full px-3 py-2 text-left flex items-center gap-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold cursor-pointer"
+                      >
+                        <Crown className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Panel Súper Administrador</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -877,8 +868,8 @@ export default function SsoLayout() {
                         <Activity className="w-3.5 h-3.5 text-slate-500" />
                         <span>Log de Actividad</span>
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <div className="pt-1 border-t border-slate-200 dark:border-slate-800">
                     <button

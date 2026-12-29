@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { ssoSupabase } from './ssoSupabase';
 
 export type SsoRoleName = 'Súper Administrador' | 'Administrador' | 'Prevencionista' | 'Experto SSO' | 'Solo Lectura';
 
@@ -36,34 +37,32 @@ export interface SsoActivityLog {
 }
 
 const AUTH_STORAGE_KEY = 'gaval_sso_auth_v2';
+const SUPER_ADMIN_EMAIL = 'gavalos@gaval.cl';
 
-const normalizeRut = (val: string) =>
-  val.replace(/\./g, '').replace(/-/g, '').trim().toLowerCase();
-
-export const DEFAULT_COMPANIES: SsoCompanyRecord[] = [
+const DEFAULT_COMPANIES: SsoCompanyRecord[] = [
   {
     id: 'comp-gaval-demo',
     nombre: 'Gaval Demo Minería & Logística SpA',
-    rut: '76.458.920-4',
+    rut: '76.890.123-4',
     estado: 'Activo',
     modoInicial: 'demo',
-    creadoEn: '2026-11-01',
+    creadoEn: '2026-01-10',
   },
   {
     id: 'comp-experta-limpio',
     nombre: 'Empresa Demo Evaluación SSO (Entorno Limpio)',
-    rut: '77.889.340-1',
+    rut: '77.100.200-5',
     estado: 'Activo',
     modoInicial: 'blanco',
-    creadoEn: '2026-11-12',
+    creadoEn: '2026-03-01',
   },
 ];
 
-export const DEFAULT_USERS: SsoUserRecord[] = [
+const DEFAULT_USERS: SsoUserRecord[] = [
   {
     id: 'usr-gabriel',
     nombre: 'Gabriel Avalos',
-    email: 'gavalos@gaval.cl',
+    email: SUPER_ADMIN_EMAIL,
     rut: '10799367-3',
     telefono: '+56 9 8765 4321',
     empresaId: 'comp-gaval-demo',
@@ -114,8 +113,7 @@ interface SsoAuthContextValue {
   setActiveCompanyId: (id: string) => void;
   users: SsoUserRecord[];
   logs: SsoActivityLog[];
-  login: (identifier: string, password: string) => { ok: boolean; error?: string };
-  loginSuperAdminDirect: () => void;
+  login: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   loginExpertaDirect: () => void;
   loginDemoDirect: () => void;
   loginAsUser: (userId: string) => void;
@@ -133,20 +131,56 @@ interface SsoAuthContextValue {
 
 const SsoAuthContext = createContext<SsoAuthContextValue | null>(null);
 
-export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const normalizeRut = (v: string) =>
+  v.replace(/\./g, '').replace(/-/g, '').trim().toLowerCase();
+
+const mapCompanyFromDb = (row: any): SsoCompanyRecord => ({
+  id: row.id,
+  nombre: row.nombre,
+  rut: row.rut || '76.000.000-0',
+  estado: row.estado === 'Suspendido' ? 'Suspendido' : 'Activo',
+  modoInicial: row.modo_inicial === 'demo' ? 'demo' : 'blanco',
+  creadoEn: row.creado_en || new Date().toISOString().split('T')[0],
+});
+
+const mapUserFromDb = (row: any): SsoUserRecord => ({
+  id: row.id,
+  nombre: row.nombre,
+  email: row.email,
+  rut: row.rut || '',
+  telefono: row.telefono || '',
+  empresaId: row.empresa_id,
+  rolNombre: (row.rol_nombre as SsoRoleName) || 'Administrador',
+  password: row.password,
+  estado: row.estado === 'Inactivo' ? 'Inactivo' : 'Activo',
+  cambioClavePendiente: Boolean(row.cambio_clave_pendiente),
+});
+
+const mapLogFromDb = (row: any): SsoActivityLog => ({
+  id: row.id,
+  fechaHora: row.fecha_hora,
+  usuarioNombre: row.usuario_nombre,
+  usuarioEmail: row.usuario_email,
+  empresaNombre: row.empresa_nombre,
+  modulo: row.modulo,
+  accion: row.accion,
+  detalle: row.detalle || '',
+});
+
+export function SsoAuthProvider({ children }: { children: React.ReactNode }) {
   const [store, setStore] = useState<PersistedAuth>(() => {
     try {
-      const raw = localStorage.getItem(AUTH_STORAGE_KEY) || localStorage.getItem('gaval_sso_auth_v1');
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.companies && parsed.users) {
-          let updatedCompanies: SsoCompanyRecord[] = [...parsed.companies];
+          const updatedCompanies: SsoCompanyRecord[] = [...parsed.companies];
           DEFAULT_COMPANIES.forEach((defC) => {
             if (!updatedCompanies.some((c) => c.id === defC.id)) {
               updatedCompanies.push(defC);
             }
           });
-          let updatedUsers: SsoUserRecord[] = [...parsed.users];
+          const updatedUsers: SsoUserRecord[] = [...parsed.users];
           DEFAULT_USERS.forEach((defU) => {
             if (!updatedUsers.some((u) => u.email.toLowerCase() === defU.email.toLowerCase())) {
               updatedUsers.push(defU);
@@ -169,23 +203,98 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   });
 
+  const storeRef = useRef(store);
+  storeRef.current = store;
+
   useEffect(() => {
     try {
       localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(store));
     } catch {}
   }, [store]);
 
+  // Sincronización con Supabase (sso_empresas, sso_usuarios, sso_log_actividad)
+  const syncFromSupabase = async (): Promise<{ companies: SsoCompanyRecord[]; users: SsoUserRecord[] } | null> => {
+    try {
+      const [empRes, usrRes, logRes] = await Promise.all([
+        ssoSupabase.from('sso_empresas').select('*').order('created_at', { ascending: false }),
+        ssoSupabase.from('sso_usuarios').select('*').order('created_at', { ascending: false }),
+        ssoSupabase.from('sso_log_actividad').select('*').order('created_at', { ascending: false }).limit(300),
+      ]);
+
+      if (empRes.error || usrRes.error) {
+        return null;
+      }
+
+      const dbCompanies = (empRes.data || []).map(mapCompanyFromDb);
+      const dbUsers = (usrRes.data || []).map(mapUserFromDb);
+      const dbLogs = logRes.error ? storeRef.current.logs : (logRes.data || []).map(mapLogFromDb);
+
+      const mergedCompanies = dbCompanies.length > 0 ? dbCompanies : DEFAULT_COMPANIES;
+      const mergedUsers = dbUsers.length > 0 ? dbUsers : DEFAULT_USERS;
+
+      setStore((prev) => {
+        let nextSessionId = prev.sessionUserId;
+        if (nextSessionId) {
+          const activeUsr = mergedUsers.find((u) => u.id === nextSessionId);
+          if (!activeUsr || activeUsr.estado !== 'Activo') {
+            nextSessionId = null;
+          } else if (activeUsr.email.toLowerCase() !== SUPER_ADMIN_EMAIL) {
+            const activeComp = mergedCompanies.find((c) => c.id === activeUsr.empresaId);
+            if (activeComp && activeComp.estado !== 'Activo') {
+              nextSessionId = null;
+            }
+          }
+        }
+        return {
+          ...prev,
+          companies: mergedCompanies,
+          users: mergedUsers,
+          logs: dbLogs,
+          sessionUserId: nextSessionId,
+        };
+      });
+
+      return { companies: mergedCompanies, users: mergedUsers };
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    syncFromSupabase();
+    const interval = setInterval(syncFromSupabase, 15000);
+    return () => clearInterval(interval);
+  }, []);
+
   const currentUser = store.users.find((u) => u.id === store.sessionUserId) || null;
+
+  // Bloqueo estricto: SOLO Gabriel Avalos (gavalos@gaval.cl) puede ser Súper Administrador
   const isSuperAdmin = Boolean(
     currentUser &&
-      (currentUser.rolNombre === 'Súper Administrador' ||
-        currentUser.email.toLowerCase() === 'gavalos@gaval.cl')
+      currentUser.email.toLowerCase() === SUPER_ADMIN_EMAIL &&
+      currentUser.rolNombre === 'Súper Administrador'
   );
 
   const activeCompany =
-    store.companies.find((c) => c.id === store.activeCompanyId) ||
+    store.companies.find((c) => c.id === (isSuperAdmin ? store.activeCompanyId : currentUser?.empresaId || store.activeCompanyId)) ||
     store.companies[0] ||
     DEFAULT_COMPANIES[0];
+
+  const persistLogToDb = (entry: SsoActivityLog) => {
+    ssoSupabase
+      .from('sso_log_actividad')
+      .insert({
+        id: entry.id,
+        fecha_hora: entry.fechaHora,
+        usuario_nombre: entry.usuarioNombre,
+        usuario_email: entry.usuarioEmail,
+        empresa_nombre: entry.empresaNombre,
+        modulo: entry.modulo,
+        accion: entry.accion,
+        detalle: entry.detalle,
+      })
+      .then(() => {});
+  };
 
   const appendLog = (
     prev: PersistedAuth,
@@ -196,7 +305,7 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
   ): SsoActivityLog[] => {
     const comp = prev.companies.find((c) => c.id === (user?.empresaId || prev.activeCompanyId));
     const entry: SsoActivityLog = {
-      id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: `log-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       fechaHora: new Date().toISOString(),
       usuarioNombre: user?.nombre || 'Sistema',
       usuarioEmail: user?.email || '-',
@@ -205,16 +314,22 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
       accion,
       detalle,
     };
+    persistLogToDb(entry);
     return [entry, ...prev.logs].slice(0, 500);
   };
 
-  const login = (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    // Siempre refrescamos desde Supabase antes de validar para reconocer invitaciones recién creadas
+    const fresh = await syncFromSupabase();
+    const userList = fresh?.users || storeRef.current.users;
+    const companyList = fresh?.companies || storeRef.current.companies;
+
     const cleanId = identifier.trim().toLowerCase();
     const normRut = normalizeRut(identifier);
-    const found = store.users.find(
+    const found = userList.find(
       (u) =>
         u.email.toLowerCase() === cleanId ||
-        (u.rut && normalizeRut(u.rut) === normRut)
+        (u.rut && normRut.length >= 6 && normalizeRut(u.rut) === normRut)
     );
 
     if (!found) {
@@ -224,16 +339,17 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { ok: false, error: 'Tu usuario está desactivado. Contacta al administrador.' };
     }
 
-    const company = store.companies.find((c) => c.id === found.empresaId);
-    if (company && company.estado !== 'Activo' && found.rolNombre !== 'Súper Administrador') {
+    const company = companyList.find((c) => c.id === found.empresaId);
+    const isFoundSuper = found.email.toLowerCase() === SUPER_ADMIN_EMAIL;
+    if (company && company.estado !== 'Activo' && !isFoundSuper) {
       return { ok: false, error: 'La empresa asociada se encuentra suspendida.' };
     }
 
     const passTrim = password.trim();
-    const isRutLogin = found.rut && normalizeRut(found.rut) === normRut;
+    const isRutLogin = Boolean(found.rut && normalizeRut(found.rut) === normRut);
     const validPass =
       found.password === passTrim ||
-      normalizeRut(found.password) === normalizeRut(passTrim) ||
+      (passTrim !== '' && normalizeRut(found.password) === normalizeRut(passTrim)) ||
       (isRutLogin && passTrim === '' && normalizeRut(found.password) === normRut);
 
     if (!validPass) {
@@ -249,21 +365,10 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { ok: true };
   };
 
-  const loginSuperAdminDirect = () => {
-    const gabriel = store.users.find((u) => u.email === 'gavalos@gaval.cl') || store.users[0];
-    setStore((prev) => ({
-      ...prev,
-      sessionUserId: gabriel.id,
-      activeCompanyId: gabriel.empresaId,
-      logs: appendLog(prev, gabriel, 'Acceso', 'Ingreso Directo Súper Admin', 'Acceso rápido 1-clic Gabriel Avalos'),
-    }));
-  };
-
   const loginExpertaDirect = () => {
     const experta =
-      store.users.find((u) => u.email === 'experta.sso@gaval.cl') ||
-      store.users.find((u) => u.empresaId === 'comp-experta-limpio') ||
-      store.users[0];
+      storeRef.current.users.find((u) => u.email.toLowerCase() === 'experta.sso@gaval.cl') ||
+      DEFAULT_USERS[1];
     setStore((prev) => ({
       ...prev,
       sessionUserId: experta.id,
@@ -274,9 +379,8 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const loginDemoDirect = () => {
     const demoUsr =
-      store.users.find((u) => u.email === 'demo@gaval.cl') ||
-      store.users.find((u) => u.empresaId === 'comp-gaval-demo') ||
-      store.users[0];
+      storeRef.current.users.find((u) => u.email.toLowerCase() === 'demo@gaval.cl') ||
+      DEFAULT_USERS[2];
     setStore((prev) => ({
       ...prev,
       sessionUserId: demoUsr.id,
@@ -286,7 +390,8 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const loginAsUser = (userId: string) => {
-    const target = store.users.find((u) => u.id === userId);
+    if (!isSuperAdmin) return;
+    const target = storeRef.current.users.find((u) => u.id === userId);
     if (!target) return;
     setStore((prev) => ({
       ...prev,
@@ -308,6 +413,14 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const completeFirstPasswordChange = (newPassword: string) => {
+    const targetId = storeRef.current.sessionUserId;
+    if (!targetId) return;
+    ssoSupabase
+      .from('sso_usuarios')
+      .update({ password: newPassword, cambio_clave_pendiente: false })
+      .eq('id', targetId)
+      .then(() => {});
+
     setStore((prev) => {
       const updatedUsers = prev.users.map((u) =>
         u.id === prev.sessionUserId
@@ -327,11 +440,24 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const created: SsoCompanyRecord = {
       id: `comp-${Date.now()}`,
       nombre: payload.nombre.trim(),
-      rut: payload.rut.trim(),
+      rut: payload.rut.trim() || '76.000.000-0',
       estado: 'Activo',
       modoInicial: payload.modoInicial,
       creadoEn: new Date().toISOString().split('T')[0],
     };
+
+    ssoSupabase
+      .from('sso_empresas')
+      .insert({
+        id: created.id,
+        nombre: created.nombre,
+        rut: created.rut,
+        estado: created.estado,
+        modo_inicial: created.modoInicial,
+        creado_en: created.creadoEn,
+      })
+      .then(() => {});
+
     setStore((prev) => {
       const usr = prev.users.find((u) => u.id === prev.sessionUserId) || null;
       return {
@@ -350,20 +476,46 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const toggleCompanyStatus = (id: string) => {
+    const target = storeRef.current.companies.find((c) => c.id === id);
+    const nextEstado = target?.estado === 'Activo' ? 'Suspendido' : 'Activo';
+    ssoSupabase.from('sso_empresas').update({ estado: nextEstado }).eq('id', id).then(() => {});
+
     setStore((prev) => ({
       ...prev,
-      companies: prev.companies.map((c) =>
-        c.id === id ? { ...c, estado: c.estado === 'Activo' ? 'Suspendido' : 'Activo' } : c
-      ),
+      companies: prev.companies.map((c) => (c.id === id ? { ...c, estado: nextEstado } : c)),
     }));
   };
 
   const addUser = (payload: Omit<SsoUserRecord, 'id' | 'estado'>) => {
+    // Ningún usuario nuevo puede recibir el rol Súper Administrador (exclusivo de Gabriel)
+    const safeRole: SsoRoleName =
+      payload.rolNombre === 'Súper Administrador' && payload.email.toLowerCase() !== SUPER_ADMIN_EMAIL
+        ? 'Administrador'
+        : payload.rolNombre;
+
     const created: SsoUserRecord = {
       ...payload,
+      rolNombre: safeRole,
       id: `usr-${Date.now()}`,
       estado: 'Activo',
     };
+
+    ssoSupabase
+      .from('sso_usuarios')
+      .insert({
+        id: created.id,
+        nombre: created.nombre,
+        email: created.email,
+        rut: created.rut,
+        telefono: created.telefono || '',
+        empresa_id: created.empresaId,
+        rol_nombre: created.rolNombre,
+        password: created.password,
+        estado: created.estado,
+        cambio_clave_pendiente: created.cambioClavePendiente,
+      })
+      .then(() => {});
+
     setStore((prev) => {
       const usr = prev.users.find((u) => u.id === prev.sessionUserId) || null;
       return {
@@ -376,16 +528,41 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const updateUser = (id: string, updates: Partial<SsoUserRecord>) => {
-    setStore((prev) => {
-      const updated = prev.users.map((u) => (u.id === id ? { ...u, ...updates } : u));
-      return {
-        ...prev,
-        users: updated,
-      };
-    });
+    const existing = storeRef.current.users.find((u) => u.id === id);
+    const safeUpdates = { ...updates };
+    if (
+      safeUpdates.rolNombre === 'Súper Administrador' &&
+      (safeUpdates.email || existing?.email || '').toLowerCase() !== SUPER_ADMIN_EMAIL
+    ) {
+      safeUpdates.rolNombre = 'Administrador';
+    }
+
+    const dbPayload: Record<string, any> = {};
+    if (safeUpdates.nombre !== undefined) dbPayload.nombre = safeUpdates.nombre;
+    if (safeUpdates.email !== undefined) dbPayload.email = safeUpdates.email;
+    if (safeUpdates.rut !== undefined) dbPayload.rut = safeUpdates.rut;
+    if (safeUpdates.telefono !== undefined) dbPayload.telefono = safeUpdates.telefono;
+    if (safeUpdates.empresaId !== undefined) dbPayload.empresa_id = safeUpdates.empresaId;
+    if (safeUpdates.rolNombre !== undefined) dbPayload.rol_nombre = safeUpdates.rolNombre;
+    if (safeUpdates.password !== undefined) dbPayload.password = safeUpdates.password;
+    if (safeUpdates.estado !== undefined) dbPayload.estado = safeUpdates.estado;
+    if (safeUpdates.cambioClavePendiente !== undefined) dbPayload.cambio_clave_pendiente = safeUpdates.cambioClavePendiente;
+
+    if (Object.keys(dbPayload).length > 0) {
+      ssoSupabase.from('sso_usuarios').update(dbPayload).eq('id', id).then(() => {});
+    }
+
+    setStore((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.id === id ? { ...u, ...safeUpdates } : u)),
+    }));
   };
 
   const deleteUser = (id: string) => {
+    const existing = storeRef.current.users.find((u) => u.id === id);
+    if (existing?.email.toLowerCase() === SUPER_ADMIN_EMAIL) return;
+    ssoSupabase.from('sso_usuarios').delete().eq('id', id).then(() => {});
+
     setStore((prev) => ({
       ...prev,
       users: prev.users.filter((u) => u.id !== id),
@@ -393,11 +570,14 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const toggleUserStatus = (id: string) => {
+    const existing = storeRef.current.users.find((u) => u.id === id);
+    if (existing?.email.toLowerCase() === SUPER_ADMIN_EMAIL) return;
+    const nextEstado = existing?.estado === 'Activo' ? 'Inactivo' : 'Activo';
+    ssoSupabase.from('sso_usuarios').update({ estado: nextEstado }).eq('id', id).then(() => {});
+
     setStore((prev) => ({
       ...prev,
-      users: prev.users.map((u) =>
-        u.id === id ? { ...u, estado: u.estado === 'Activo' ? 'Inactivo' : 'Activo' } : u
-      ),
+      users: prev.users.map((u) => (u.id === id ? { ...u, estado: nextEstado } : u)),
     }));
   };
 
@@ -418,25 +598,27 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ? `🔐 *Nota:* En tu primer ingreso el sistema te solicitará definir tu clave personal.\n`
         : '') +
       `\n📋 *Instrucciones de ingreso:*\n` +
-      `1. Ingresa a ${portalUrl}\n` +
-      `2. Ingresa tu correo (${userObj.email}) o RUT (${userObj.rut || 'sin puntos'})\n` +
-      `3. Digita tu contraseña temporal: ${userObj.password}\n` +
-      `4. ¡Listo! Tendrás acceso completo a los módulos de Control Documental, IPER, Contratistas DS 76, Creador de Documentos, Reporte Flash y Dashboard.\n\n` +
-      `Quedamos atentos a tus comentarios técnicos, sugerencias y observaciones de mejora.\n` +
-      `Saludos cordiales,\n` +
-      `*Gabriel Avalos — GAVAL Consultora*`
+      `1. Ingresa al enlace ${portalUrl}\n` +
+      `2. Haz clic en "Ingresar al Sistema" e introduce tu correo o RUT junto a tu contraseña temporal.\n` +
+      `3. Si el sistema solicita cambio de clave, define tu contraseña personal definitiva.\n\n` +
+      `Quedamos atentos a tus comentarios y observaciones técnicas.\n` +
+      `Atentamente,\n*Gabriel Avalos — GAVAL Consultora*`
     );
   };
 
   const logActivity = (modulo: string, accion: string, detalle = '') => {
     setStore((prev) => {
       const usr = prev.users.find((u) => u.id === prev.sessionUserId) || null;
-      if (!usr) return prev;
       return {
         ...prev,
         logs: appendLog(prev, usr, modulo, accion, detalle),
       };
     });
+  };
+
+  const setActiveCompanyId = (id: string) => {
+    if (!isSuperAdmin) return;
+    setStore((prev) => ({ ...prev, activeCompanyId: id }));
   };
 
   return (
@@ -446,11 +628,10 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
         isSuperAdmin,
         companies: store.companies,
         activeCompany,
-        setActiveCompanyId: (id) => setStore((prev) => ({ ...prev, activeCompanyId: id })),
+        setActiveCompanyId,
         users: store.users,
         logs: store.logs,
         login,
-        loginSuperAdminDirect,
         loginExpertaDirect,
         loginDemoDirect,
         loginAsUser,
@@ -469,10 +650,10 @@ export const SsoAuthProvider: React.FC<{ children: React.ReactNode }> = ({ child
       {children}
     </SsoAuthContext.Provider>
   );
-};
+}
 
-export const useSsoAuth = () => {
+export function useSsoAuth() {
   const ctx = useContext(SsoAuthContext);
-  if (!ctx) throw new Error('useSsoAuth debe usarse dentro de SsoAuthProvider');
+  if (!ctx) throw new Error('useSsoAuth must be used inside SsoAuthProvider');
   return ctx;
-};
+}

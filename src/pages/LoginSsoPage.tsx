@@ -1,21 +1,21 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Lock, User, Zap, AlertCircle, KeyRound, HardHat, Play, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, Lock, User, AlertCircle, KeyRound, HardHat, Play, ArrowLeft } from 'lucide-react';
 import { useSsoAuth } from '../lib/ssoAuthStore';
 
 export default function LoginSsoPage({ onBackToLanding }: { onBackToLanding?: () => void }) {
   const {
     currentUser,
     login,
-    loginSuperAdminDirect,
     loginExpertaDirect,
     loginDemoDirect,
     completeFirstPasswordChange,
     logout,
   } = useSsoAuth();
-  const [identifier, setIdentifier] = useState(() => localStorage.getItem('gaval_sso_remember_id') || '10799367-3');
+  const [identifier, setIdentifier] = useState(() => localStorage.getItem('gaval_sso_remember_id') || '');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -100,16 +100,21 @@ export default function LoginSsoPage({ onBackToLanding }: { onBackToLanding?: ()
     );
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const res = login(identifier, password);
-    if (!res.ok) {
-      setError(res.error || 'No se pudo iniciar sesión.');
-      return;
+    setLoading(true);
+    try {
+      const res = await login(identifier, password);
+      if (!res.ok) {
+        setError(res.error || 'No se pudo iniciar sesión.');
+        return;
+      }
+      if (remember) localStorage.setItem('gaval_sso_remember_id', identifier);
+      else localStorage.removeItem('gaval_sso_remember_id');
+    } finally {
+      setLoading(false);
     }
-    if (remember) localStorage.setItem('gaval_sso_remember_id', identifier);
-    else localStorage.removeItem('gaval_sso_remember_id');
   };
 
   return (
@@ -155,7 +160,7 @@ export default function LoginSsoPage({ onBackToLanding }: { onBackToLanding?: ()
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Ej: 10799367-3 o correo@empresa.cl"
+                placeholder="Ej: correo@empresa.cl o 12.345.678-9"
                 className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm outline-none focus:border-emerald-500 text-slate-900 dark:text-slate-100"
               />
             </div>
@@ -189,13 +194,14 @@ export default function LoginSsoPage({ onBackToLanding }: { onBackToLanding?: ()
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
+            disabled={loading}
+            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-black shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
           >
-            Iniciar Sesión
+            {loading ? 'Verificando acceso...' : 'Iniciar Sesión'}
           </button>
         </form>
 
-        {/* ACCESOS RÁPIDOS 1-CLIC */}
+        {/* ACCESOS RÁPIDOS 1-CLIC (SOLO DEMO / EVALUACIÓN — SIN SÚPER ADMIN) */}
         <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
           <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 text-center">
             Accesos Rápidos de Demostración y Prueba
@@ -217,15 +223,6 @@ export default function LoginSsoPage({ onBackToLanding }: { onBackToLanding?: ()
           >
             <Play className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400" />
             <span>Acceso Demo Comercial (Con Datos)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={loginSuperAdminDirect}
-            className="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-400 text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
-          >
-            <Zap className="w-4 h-4" />
-            <span>Ingreso Directo Gabriel Avalos (Súper Admin)</span>
           </button>
         </div>
       </div>

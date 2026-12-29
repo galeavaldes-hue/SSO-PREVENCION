@@ -30,7 +30,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSsoAuth } from '../lib/ssoAuthStore';
 
 export default function LandingPortalPage({ onGoToLogin }: { onGoToLogin?: () => void }) {
-  const { currentUser, loginDemoDirect, loginExpertaDirect, loginSuperAdminDirect } = useSsoAuth();
+  const { currentUser, loginDemoDirect, loginExpertaDirect } = useSsoAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'operacion' | 'documental' | 'contratistas' | 'normativa'>('operacion');
 
